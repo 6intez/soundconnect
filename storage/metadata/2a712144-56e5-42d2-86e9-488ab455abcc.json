@@ -1,0 +1,16 @@
+{
+  "asset_id": "2a712144-56e5-42d2-86e9-488ab455abcc",
+  "original_filename": "step06_input.wav",
+  "stored_filename": "2a712144-56e5-42d2-86e9-488ab455abcc.wav",
+  "format": ".wav",
+  "source": "upload",
+  "size_bytes": 176444,
+  "sha256": "4057d79667b576cff0a0c2a32dc8c1eb80c2cdedf9b52d1de53d37c02b2e647c",
+  "storage_path": "/Users/mac/PycharmProjects/soundconnect/storage/raw/2a712144-56e5-42d2-86e9-488ab455abcc.wav",
+  "normalized_path": "/Users/mac/PycharmProjects/soundconnect/storage/normalized/2a712144-56e5-42d2-86e9-488ab455abcc.wav",
+  "duration_seconds": 1.0,
+  "sample_rate": 22050,
+  "channels": 1,
+  "status": "preprocessed",
+  "saved_at": "2026-03-15T17:40:43.287662"
+}

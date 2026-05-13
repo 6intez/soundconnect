@@ -1,0 +1,15 @@
+{
+  "asset_id": "69e71212-9ae4-4d0e-9ea5-474a61b20dc7",
+  "original_filename": "step04_test.wav",
+  "stored_filename": "69e71212-9ae4-4d0e-9ea5-474a61b20dc7.wav",
+  "format": ".wav",
+  "source": "upload",
+  "size_bytes": 44144,
+  "sha256": "842d8ff3d950813e85a6f5cd2e3c0639ea69070ca01766ad47184befd309b8ec",
+  "storage_path": "/Users/mac/PycharmProjects/soundconnect/storage/raw/69e71212-9ae4-4d0e-9ea5-474a61b20dc7.wav",
+  "duration_seconds": null,
+  "sample_rate": null,
+  "channels": null,
+  "status": "uploaded",
+  "saved_at": "2026-03-15T17:33:46.467365"
+}

@@ -1,0 +1,16 @@
+{
+  "asset_id": "ad57f25d-6ece-4524-8b79-10b4bc73f25f",
+  "original_filename": "step08_api.wav",
+  "stored_filename": "ad57f25d-6ece-4524-8b79-10b4bc73f25f.wav",
+  "format": ".wav",
+  "source": "upload",
+  "size_bytes": 176444,
+  "sha256": "4057d79667b576cff0a0c2a32dc8c1eb80c2cdedf9b52d1de53d37c02b2e647c",
+  "storage_path": "/Users/mac/PycharmProjects/soundconnect/storage/raw/ad57f25d-6ece-4524-8b79-10b4bc73f25f.wav",
+  "normalized_path": "/Users/mac/PycharmProjects/soundconnect/storage/normalized/ad57f25d-6ece-4524-8b79-10b4bc73f25f.wav",
+  "duration_seconds": 1.0,
+  "sample_rate": 22050,
+  "channels": 1,
+  "status": "preprocessed",
+  "saved_at": "2026-03-15T17:51:07.632555"
+}

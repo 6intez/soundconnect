@@ -1,0 +1,16 @@
+{
+  "asset_id": "b5fd05a9-905f-4538-815a-bad2aa8705b9",
+  "original_filename": "step11_second.wav",
+  "stored_filename": "b5fd05a9-905f-4538-815a-bad2aa8705b9.wav",
+  "format": ".wav",
+  "source": "upload",
+  "size_bytes": 176444,
+  "sha256": "4057d79667b576cff0a0c2a32dc8c1eb80c2cdedf9b52d1de53d37c02b2e647c",
+  "storage_path": "/Users/mac/PycharmProjects/soundconnect/storage/raw/b5fd05a9-905f-4538-815a-bad2aa8705b9.wav",
+  "normalized_path": "/Users/mac/PycharmProjects/soundconnect/storage/normalized/b5fd05a9-905f-4538-815a-bad2aa8705b9.wav",
+  "duration_seconds": 1.0,
+  "sample_rate": 22050,
+  "channels": 1,
+  "status": "preprocessed",
+  "saved_at": "2026-03-15T18:07:48.865283"
+}

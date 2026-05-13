@@ -1,0 +1,16 @@
+{
+  "asset_id": "a6d374e9-baa1-4ac0-9cdd-73af47c7b9e8",
+  "original_filename": "step10_input.wav",
+  "stored_filename": "a6d374e9-baa1-4ac0-9cdd-73af47c7b9e8.wav",
+  "format": ".wav",
+  "source": "upload",
+  "size_bytes": 176444,
+  "sha256": "4057d79667b576cff0a0c2a32dc8c1eb80c2cdedf9b52d1de53d37c02b2e647c",
+  "storage_path": "/Users/mac/PycharmProjects/soundconnect/storage/raw/a6d374e9-baa1-4ac0-9cdd-73af47c7b9e8.wav",
+  "normalized_path": "/Users/mac/PycharmProjects/soundconnect/storage/normalized/a6d374e9-baa1-4ac0-9cdd-73af47c7b9e8.wav",
+  "duration_seconds": 1.0,
+  "sample_rate": 22050,
+  "channels": 1,
+  "status": "preprocessed",
+  "saved_at": "2026-03-15T18:04:21.090229"
+}
