@@ -33,8 +33,18 @@ def save_baseline_embedding(asset: dict) -> dict:
     return item
 
 
-def get_similar_embeddings(asset_id: str, limit: int = 5) -> dict:
-    items = find_similar_embeddings(asset_id, limit=limit)
+def get_similar_embeddings(
+    asset_id: str,
+    limit: int = 5,
+    visible_owner_user_id: int | None = None,
+    include_all_private: bool = False,
+) -> dict:
+    items = find_similar_embeddings(
+        asset_id,
+        limit=limit,
+        visible_owner_user_id=visible_owner_user_id,
+        include_all_private=include_all_private,
+    )
 
     return {
         "asset_id": asset_id,

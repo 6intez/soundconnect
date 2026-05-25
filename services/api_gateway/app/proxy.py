@@ -1,5 +1,10 @@
 from dataclasses import dataclass
 import asyncio
+import base64
+import hashlib
+import hmac
+import json
+from datetime import datetime, timezone
 from typing import Iterable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin
@@ -47,6 +52,38 @@ HOP_BY_HOP_HEADERS = {
 }
 
 
+def b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode((data + padding).encode("ascii"))
+
+
+def verify_access_token(token: str) -> dict:
+    if settings.JWT_ALG != "HS256":
+        raise ValueError("Only HS256 is supported")
+
+    header_part, payload_part, signature_part = token.split(".")
+    signing_input = f"{header_part}.{payload_part}".encode("ascii")
+    expected_signature = hmac.new(
+        settings.JWT_SECRET.encode("utf-8"),
+        signing_input,
+        hashlib.sha256,
+    ).digest()
+
+    signature = b64url_decode(signature_part)
+    if not hmac.compare_digest(signature, expected_signature):
+        raise ValueError("Invalid token signature")
+
+    payload = json.loads(b64url_decode(payload_part))
+    if payload.get("type") != "access":
+        raise ValueError("Wrong token type")
+
+    exp = payload.get("exp")
+    if exp is None or int(exp) < int(datetime.now(timezone.utc).timestamp()):
+        raise ValueError("Token expired")
+
+    return payload
+
+
 def resolve_service(path: str) -> ServiceRoute:
     for route in ROUTES:
         if path == route.prefix or path.startswith(f"{route.prefix}/"):
@@ -76,6 +113,26 @@ def forward_headers(headers: Iterable[tuple[str, str]]) -> dict[str, str]:
         result[key] = value
 
     return result
+
+
+def enrich_identity_headers(headers: dict[str, str]) -> dict[str, str]:
+    authorization = headers.get("authorization") or headers.get("Authorization")
+    if not authorization or not authorization.startswith("Bearer "):
+        return headers
+
+    try:
+        payload = verify_access_token(authorization.removeprefix("Bearer ").strip())
+    except Exception:
+        return headers
+
+    user_id = payload.get("sub")
+    roles = payload.get("roles", [])
+    if user_id:
+        headers["X-User-Id"] = str(user_id)
+    if isinstance(roles, list):
+        headers["X-User-Roles"] = ",".join(str(role) for role in roles)
+
+    return headers
 
 
 def response_headers(headers: Iterable[tuple[str, str]]) -> dict[str, str]:
@@ -140,5 +197,5 @@ async def proxy_request(path: str, request: Request) -> Response:
         request.method,
         upstream_url,
         body,
-        forward_headers(request.headers.items()),
+        enrich_identity_headers(forward_headers(request.headers.items())),
     )

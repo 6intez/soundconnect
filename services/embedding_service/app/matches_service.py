@@ -6,8 +6,18 @@ from services.embedding_service.app.chroma_service import (
 )
 
 
-def get_matches_for_asset(asset_id: str, limit: int = 5) -> dict:
-    similar_result = get_similar_embeddings(asset_id, limit=limit)
+def get_matches_for_asset(
+    asset_id: str,
+    limit: int = 5,
+    visible_owner_user_id: int | None = None,
+    include_all_private: bool = False,
+) -> dict:
+    similar_result = get_similar_embeddings(
+        asset_id,
+        limit=limit,
+        visible_owner_user_id=visible_owner_user_id,
+        include_all_private=include_all_private,
+    )
     candidates = similar_result["items"]
 
     matches = []

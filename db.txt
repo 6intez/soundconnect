@@ -1,0 +1,81 @@
+Table Пользователь {
+  id ф [primary key, not null]
+  имя VARCHAR(100) [not null]
+  email VARCHAR(255) [not null, unique]
+  пароль VARCHAR(255) [not null]
+  дата_регистрации TIMESTAMP [not null]
+  роль VARCHAR(50) [not null]
+}
+
+Table Сайт {
+  id INT [primary key, not null]
+  url VARCHAR(500) [not null, unique]
+  является_магазином BOOLEAN [not null]
+  последний_парсинг TIMESTAMP
+  id_пользователя INT [not null]
+}
+
+Table Страница {
+  id INT [primary key, not null]
+  id_сайта INT [not null]
+  url VARCHAR(1000) [not null]
+  заголовок VARCHAR(255)
+  хэш_контента VARCHAR(64)
+  последний_парсинг TIMESTAMP
+}
+Table Сырые_данные {
+  id INT [primary key, not null]
+  id_страницы INT [not null]
+  html TEXT
+  текст TEXT
+  дата_парсинга TIMESTAMP [not null]
+}
+
+Table Контакты {
+  id INT [primary key, not null]
+  id_сайта INT [not null]
+  телефоны TEXT
+  emails TEXT
+  адреса TEXT
+}
+
+Table Сессия {
+  id INT [primary key, not null]
+  id_сайта INT [not null]
+  id_пользователя INT [not null]
+  статус VARCHAR(50) [not null]
+  начало TIMESTAMP [not null]
+  конец TIMESTAMP
+  обработано_элементов INT
+}
+
+Table Товар {
+  id INT [primary key, not null]
+  id_сайта INT [not null]
+  внешний_id VARCHAR(100)
+  название VARCHAR(255) [not null]
+  цена DECIMAL(10,2) [not null]
+  старая_цена DECIMAL(10,2)
+  валюта VARCHAR(3) [not null]
+  описание TEXT
+  категория VARCHAR(100)
+  в_наличии BOOLEAN [not null]
+  обновлено TIMESTAMP [not null]
+}
+
+Table История_цен {
+  id INT [primary key, not null]
+  id_товара INT [not null]
+  цена DECIMAL(10,2) [not null]
+  дата_изменения TIMESTAMP [not null]
+}
+Ref: Сайт.id_пользователя > Пользователь.id
+
+Ref: Страница.id_сайта > Сайт.id
+
+Ref: Сырые_данные.id_страницы > Страница.id
+Ref: Контакты.id_сайта > Сайт.id
+Ref: Сессия.id_сайта > Сайт.id
+Ref: Сессия.id_пользователя > Пользователь.id
+Ref: Товар.id_сайта > Сайт.id
+Ref: История_цен.id_товара > Товар.id

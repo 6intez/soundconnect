@@ -1,0 +1,82 @@
+@startuml
+title Серверная часть SoundConnect
+
+skinparam componentStyle uml2
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype ortho
+skinparam nodesep 55
+skinparam ranksep 65
+left to right direction
+
+() "Client API" as ClientApi
+() "auth_service" as AuthService
+() "ingestion_service" as IngestionService
+() "report_service" as ReportService
+() "PostgreSQL" as PostgreSQL
+() "storage" as Storage
+
+package "services/api_gateway/app" as Gateway {
+  component "main.py" as GwMain
+  component "proxy.py" as GwProxy
+  component "config.py" as GwConfig
+}
+
+package "services/embedding_service/app" as Embedding {
+  component "main.py" as EmbMain
+  component "asset_validation.py" as AssetValidation
+  component "audio_assets.py" as AudioAssets
+  component "embedding_jobs.py" as EmbeddingJobs
+  component "embedding_service.py" as EmbeddingService
+  component "audio_processing.py" as AudioProcessing
+  component "chroma_service.py" as ChromaService
+  component "audio_embeddings.py" as AudioEmbeddings
+  component "audio_features.py" as AudioFeatures
+  component "matches_service.py" as MatchesService
+  component "db.py" as EmbDb
+}
+
+ClientApi -right-> GwMain
+
+GwMain -right..> GwProxy
+GwMain -down..> GwConfig
+GwProxy -right-> AuthService
+GwProxy -right-> IngestionService
+GwProxy -right-> EmbMain
+GwProxy -right-> ReportService
+GwProxy -down..> GwConfig
+
+EmbMain -right..> AssetValidation
+EmbMain -right..> EmbeddingService
+EmbMain -right..> MatchesService
+EmbMain -down..> EmbDb
+
+AssetValidation -right..> AudioAssets
+
+EmbeddingService -right..> AudioProcessing
+EmbeddingService -right..> ChromaService
+EmbeddingService -right..> AudioEmbeddings
+EmbeddingService -right..> AudioFeatures
+EmbeddingService -right..> EmbeddingJobs
+EmbeddingService -right-> Storage
+
+MatchesService -right..> AudioAssets
+MatchesService -right..> AudioEmbeddings
+MatchesService -right..> ChromaService
+
+AudioAssets -down..> EmbDb
+AudioEmbeddings -down..> EmbDb
+AudioFeatures -down..> EmbDb
+EmbeddingJobs -down..> EmbDb
+MatchesService -down..> EmbDb
+EmbDb -right-> PostgreSQL
+
+GwMain -[hidden]right-> GwProxy
+GwProxy -[hidden]right-> AuthService
+AuthService -[hidden]down-> IngestionService
+IngestionService -[hidden]down-> EmbMain
+EmbMain -[hidden]down-> ReportService
+EmbeddingService -[hidden]right-> PostgreSQL
+PostgreSQL -[hidden]down-> Storage
+
+@enduml

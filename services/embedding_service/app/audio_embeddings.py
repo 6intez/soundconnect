@@ -77,7 +77,25 @@ def find_similar_embeddings(
     embedding_model: str = "librosa_mfcc_baseline",
     embedding_version: str = "v1",
     limit: int = 5,
+    visible_owner_user_id: int | None = None,
+    include_all_private: bool = False,
 ) -> List[dict]:
+    visibility_clause = ""
+    params = [
+        uuid.UUID(asset_id),
+        embedding_model,
+        embedding_version,
+    ]
+
+    if not include_all_private:
+        visibility_clause = """
+      AND (
+            candidate_asset.owner_user_id IS NULL
+            OR candidate_asset.owner_user_id = %s
+      )
+        """
+        params.append(visible_owner_user_id)
+
     query = """
     SELECT
         ae.asset_id,
@@ -90,24 +108,20 @@ def find_similar_embeddings(
       ON ref.asset_id = %s
      AND ref.embedding_model = %s
      AND ref.embedding_version = %s
+    JOIN audio_assets AS candidate_asset
+      ON candidate_asset.asset_id = ae.asset_id
     WHERE ae.asset_id <> ref.asset_id
       AND ae.embedding_model = ref.embedding_model
       AND ae.embedding_version = ref.embedding_version
+      {visibility_clause}
     ORDER BY ae.embedding <=> ref.embedding
     LIMIT %s;
     """
+    params.append(limit)
 
     with psycopg.connect(build_conninfo(), row_factory=dict_row) as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                query,
-                (
-                    uuid.UUID(asset_id),
-                    embedding_model,
-                    embedding_version,
-                    limit,
-                ),
-            )
+            cur.execute(query.format(visibility_clause=visibility_clause), tuple(params))
             rows = cur.fetchall()
 
     result = []

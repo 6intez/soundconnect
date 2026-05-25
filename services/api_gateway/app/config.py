@@ -29,6 +29,9 @@ class Settings:
 
     REQUEST_TIMEOUT_SECONDS = float(os.getenv("GATEWAY_REQUEST_TIMEOUT_SECONDS", "60"))
 
+    JWT_SECRET = os.getenv("JWT_SECRET", "dev-secret-change-me")
+    JWT_ALG = os.getenv("JWT_ALG", "HS256")
+
     CORS_ALLOW_ORIGINS = [
         item.strip()
         for item in os.getenv("GATEWAY_CORS_ALLOW_ORIGINS", "*").split(",")

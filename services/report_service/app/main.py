@@ -1,7 +1,7 @@
 import time
 import uuid
 from typing import Optional
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 import psycopg
 from psycopg.rows import dict_row
 
@@ -10,6 +10,68 @@ from services.embedding_service.app.audio_assets import get_audio_asset
 from services.embedding_service.app.matches_service import get_matches_for_asset
 
 app = FastAPI(title="SoundConnect Report Service")
+
+
+def ensure_owner_schema() -> None:
+    query = """
+    ALTER TABLE audio_assets
+        ADD COLUMN IF NOT EXISTS owner_user_id BIGINT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_audio_assets_owner_user_id
+        ON audio_assets(owner_user_id);
+
+    ALTER TABLE match_reports
+        ADD COLUMN IF NOT EXISTS owner_user_id BIGINT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_match_reports_owner_user_id
+        ON match_reports(owner_user_id);
+
+    ALTER TABLE deletion_requests
+        ADD COLUMN IF NOT EXISTS requester_user_id BIGINT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_deletion_requests_requester_user_id
+        ON deletion_requests(requester_user_id);
+    """
+    with psycopg.connect(build_conninfo()) as conn:
+        with conn.cursor() as cur:
+            cur.execute(query)
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    ensure_owner_schema()
+
+
+def parse_user_id(x_user_id: Optional[str]) -> Optional[int]:
+    if not x_user_id:
+        return None
+    try:
+        return int(x_user_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid X-User-Id")
+
+
+def is_admin(x_user_roles: Optional[str]) -> bool:
+    return "admin" in {item.strip() for item in (x_user_roles or "").split(",") if item.strip()}
+
+
+def require_user(x_user_id: Optional[str]) -> int:
+    user_id = parse_user_id(x_user_id)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Missing authenticated user")
+    return user_id
+
+
+def assert_asset_access(asset: dict, user_id: int, admin: bool) -> None:
+    owner_user_id = asset.get("owner_user_id")
+    if owner_user_id is not None and owner_user_id != user_id and not admin:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+
+def assert_report_access(report: dict, user_id: int, admin: bool) -> None:
+    owner_user_id = report.get("owner_user_id")
+    if owner_user_id is not None and owner_user_id != user_id and not admin:
+        raise HTTPException(status_code=403, detail="Forbidden")
 
 
 def ping_db() -> bool:
@@ -25,6 +87,7 @@ def ping_db() -> bool:
 
 def create_match_report(
     source_asset_id: str,
+    owner_user_id: int,
     top_k: int,
     analysis_duration_ms: int,
 ) -> dict:
@@ -34,14 +97,16 @@ def create_match_report(
     INSERT INTO match_reports (
         report_id,
         source_asset_id,
+        owner_user_id,
         report_status,
         top_k,
         analysis_duration_ms
     )
-    VALUES (%s, %s, %s, %s, %s)
+    VALUES (%s, %s, %s, %s, %s, %s)
     RETURNING
         report_id,
         source_asset_id,
+        owner_user_id,
         report_status,
         top_k,
         analysis_duration_ms,
@@ -56,6 +121,7 @@ def create_match_report(
                 (
                     report_id,
                     uuid.UUID(source_asset_id),
+                    owner_user_id,
                     "generated",
                     top_k,
                     analysis_duration_ms,
@@ -145,7 +211,12 @@ def health() -> dict:
 
 
 @app.post("/api/v1/reports")
-def create_report(asset_id: str, top_k: int = 5) -> dict:
+def create_report(
+    asset_id: str,
+    top_k: int = 5,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
     try:
         uuid.UUID(asset_id)
     except ValueError:
@@ -154,13 +225,22 @@ def create_report(asset_id: str, top_k: int = 5) -> dict:
     source_asset = get_audio_asset(asset_id)
     if source_asset is None:
         raise HTTPException(status_code=404, detail=f"asset_id not found: {asset_id}")
+    user_id = require_user(x_user_id)
+    admin = is_admin(x_user_roles)
+    assert_asset_access(source_asset, user_id, admin)
 
     started = time.perf_counter()
-    matches_result = get_matches_for_asset(asset_id, limit=top_k)
+    matches_result = get_matches_for_asset(
+        asset_id,
+        limit=top_k,
+        visible_owner_user_id=user_id,
+        include_all_private=admin,
+    )
     elapsed_ms = int((time.perf_counter() - started) * 1000)
 
     report = create_match_report(
         source_asset_id=asset_id,
+        owner_user_id=user_id,
         top_k=top_k,
         analysis_duration_ms=elapsed_ms,
     )
@@ -188,9 +268,78 @@ def create_report(asset_id: str, top_k: int = 5) -> dict:
             "sample_rate": source_asset["sample_rate"],
             "channels": source_asset["channels"],
             "status": source_asset["status"],
+            "owner_user_id": source_asset.get("owner_user_id"),
         },
         "items_count": len(saved_items),
         "items": saved_items,
+    }
+
+
+def list_match_reports(owner_user_id: int, admin: bool = False) -> list[dict]:
+    where_clause = ""
+    params = ()
+    if not admin:
+        where_clause = "WHERE mr.owner_user_id = %s"
+        params = (owner_user_id,)
+
+    query = f"""
+    SELECT
+        mr.report_id,
+        mr.source_asset_id,
+        mr.owner_user_id,
+        mr.report_status,
+        mr.top_k,
+        mr.analysis_duration_ms,
+        mr.created_at,
+        mr.updated_at,
+        src.original_filename AS source_original_filename,
+        src.duration_seconds AS source_duration_seconds,
+        src.sample_rate AS source_sample_rate,
+        src.channels AS source_channels,
+        COUNT(mri.item_id) AS items_count
+    FROM match_reports mr
+    LEFT JOIN audio_assets src
+      ON src.asset_id = mr.source_asset_id
+    LEFT JOIN match_report_items mri
+      ON mri.report_id = mr.report_id
+    {where_clause}
+    GROUP BY
+        mr.report_id,
+        src.original_filename,
+        src.duration_seconds,
+        src.sample_rate,
+        src.channels
+    ORDER BY mr.created_at DESC;
+    """
+
+    with psycopg.connect(build_conninfo(), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute(query, params)
+            rows = cur.fetchall()
+
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["report_id"] = str(item["report_id"])
+        item["source_asset_id"] = str(item["source_asset_id"])
+        item["items_count"] = int(item["items_count"])
+        item["created_at"] = item["created_at"].isoformat() if item["created_at"] else None
+        item["updated_at"] = item["updated_at"].isoformat() if item["updated_at"] else None
+        items.append(item)
+
+    return items
+
+
+@app.get("/api/v1/reports")
+def get_reports(
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
+    user_id = require_user(x_user_id)
+    items = list_match_reports(owner_user_id=user_id, admin=is_admin(x_user_roles))
+    return {
+        "items_count": len(items),
+        "items": items,
     }
 
 def get_match_report(report_id: str) -> Optional[dict]:
@@ -198,6 +347,7 @@ def get_match_report(report_id: str) -> Optional[dict]:
     SELECT
         report_id,
         source_asset_id,
+        owner_user_id,
         report_status,
         top_k,
         analysis_duration_ms,
@@ -227,6 +377,7 @@ def create_deletion_request(
     report_item_id: str,
     request_reason: Optional[str],
     requester_subject: Optional[str],
+    requester_user_id: int,
 ) -> dict:
     deletion_request_id = uuid.uuid4()
 
@@ -237,15 +388,19 @@ def create_deletion_request(
         report_item_id,
         request_reason,
         requester_subject,
+        requester_user_id,
         status
     )
-    VALUES (%s, %s, %s, %s, %s, %s)
+    VALUES (%s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT (report_item_id) DO UPDATE SET
+        updated_at = deletion_requests.updated_at
     RETURNING
         deletion_request_id,
         report_id,
         report_item_id,
         request_reason,
         requester_subject,
+        requester_user_id,
         status,
         admin_comment,
         reviewed_at,
@@ -264,6 +419,7 @@ def create_deletion_request(
                     uuid.UUID(report_item_id),
                     request_reason,
                     requester_subject,
+                    requester_user_id,
                     "pending_review",
                 ),
             )
@@ -279,7 +435,22 @@ def create_deletion_request(
     item["reviewed_at"] = item["reviewed_at"].isoformat() if item["reviewed_at"] else None
     return item
 
-def list_deletion_requests(status: Optional[str] = None) -> list[dict]:
+def list_deletion_requests(
+    status: Optional[str] = None,
+    requester_user_id: Optional[int] = None,
+    admin: bool = False,
+) -> list[dict]:
+    filters = []
+    params = []
+    if status:
+        filters.append("dr.status = %s")
+        params.append(status)
+    if requester_user_id is not None and not admin:
+        filters.append("dr.requester_user_id = %s")
+        params.append(requester_user_id)
+
+    where_clause = f"WHERE {' AND '.join(filters)}" if filters else ""
+
     if status:
         query = """
         SELECT
@@ -311,10 +482,9 @@ def list_deletion_requests(status: Optional[str] = None) -> list[dict]:
           ON src.asset_id = mr.source_asset_id
         LEFT JOIN audio_assets matched
           ON matched.asset_id = mri.matched_asset_id
-        WHERE dr.status = %s
+        {where_clause}
         ORDER BY dr.created_at DESC;
         """
-        params = (status,)
     else:
         query = """
         SELECT
@@ -346,13 +516,14 @@ def list_deletion_requests(status: Optional[str] = None) -> list[dict]:
           ON src.asset_id = mr.source_asset_id
         LEFT JOIN audio_assets matched
           ON matched.asset_id = mri.matched_asset_id
+        {where_clause}
         ORDER BY dr.created_at DESC;
         """
-        params = ()
+    query = query.format(where_clause=where_clause)
 
     with psycopg.connect(build_conninfo(), row_factory=dict_row) as conn:
         with conn.cursor() as cur:
-            cur.execute(query, params)
+            cur.execute(query, tuple(params))
             rows = cur.fetchall()
 
     items = []
@@ -462,7 +633,11 @@ def list_match_report_items(report_id: str) -> list[dict]:
     return items
 
 @app.get("/api/v1/reports/{report_id}")
-def get_report(report_id: str) -> dict:
+def get_report(
+    report_id: str,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
     try:
         uuid.UUID(report_id)
     except ValueError:
@@ -471,6 +646,9 @@ def get_report(report_id: str) -> dict:
     report = get_match_report(report_id)
     if report is None:
         raise HTTPException(status_code=404, detail=f"report_id not found: {report_id}")
+    user_id = require_user(x_user_id)
+    admin = is_admin(x_user_roles)
+    assert_report_access(report, user_id, admin)
 
     source_asset = get_audio_asset(report["source_asset_id"])
     items = list_match_report_items(report_id)
@@ -485,6 +663,7 @@ def get_report(report_id: str) -> dict:
             "sample_rate": source_asset["sample_rate"],
             "channels": source_asset["channels"],
             "status": source_asset["status"],
+            "owner_user_id": source_asset.get("owner_user_id"),
         } if source_asset else None,
         "items_count": len(enriched_items),
         "items": enriched_items,
@@ -528,6 +707,8 @@ def create_deletion_request_endpoint(
     report_item_id: str,
     request_reason: Optional[str] = None,
     requester_subject: Optional[str] = None,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
 ) -> dict:
     try:
         uuid.UUID(report_id)
@@ -538,6 +719,8 @@ def create_deletion_request_endpoint(
     report = get_match_report(report_id)
     if report is None:
         raise HTTPException(status_code=404, detail=f"report_id not found: {report_id}")
+    user_id = require_user(x_user_id)
+    assert_report_access(report, user_id, is_admin(x_user_roles))
 
     report_item = get_match_report_item(report_item_id)
     if report_item is None:
@@ -554,6 +737,7 @@ def create_deletion_request_endpoint(
         report_item_id=report_item_id,
         request_reason=request_reason,
         requester_subject=requester_subject,
+        requester_user_id=user_id,
     )
 
     return {
@@ -595,8 +779,14 @@ def enrich_report_item_with_asset_info(report_item: dict) -> dict:
     }
 
 @app.get("/api/v1/deletion-requests")
-def get_deletion_requests(status: Optional[str] = None) -> dict:
-    items = list_deletion_requests(status=status)
+def get_deletion_requests(
+    status: Optional[str] = None,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
+    user_id = require_user(x_user_id)
+    admin = is_admin(x_user_roles)
+    items = list_deletion_requests(status=status, requester_user_id=user_id, admin=admin)
 
     return {
         "status_filter": status,
@@ -610,7 +800,13 @@ def review_deletion_request(
     new_status: str,
     admin_comment: Optional[str] = None,
     reviewer_subject: Optional[str] = None,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
 ) -> dict:
+    require_user(x_user_id)
+    if not is_admin(x_user_roles):
+        raise HTTPException(status_code=403, detail="Forbidden")
+
     try:
         uuid.UUID(deletion_request_id)
     except ValueError:

@@ -1,8 +1,10 @@
 import uuid
+from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 
 from services.embedding_service.app.db import ping_db
+from services.embedding_service.app.db import build_conninfo
 from services.embedding_service.app.audio_assets import get_audio_asset
 from services.embedding_service.app.embedding_jobs import (
     create_embedding_job,
@@ -26,8 +28,74 @@ from services.embedding_service.app.matches_service import get_matches_for_asset
 app = FastAPI(title="SoundConnect Embedding Service")
 
 
-def rerank_similar_embeddings_with_chroma(asset_id: str, limit: int = 5) -> dict:
-    similar_result = get_similar_embeddings_result(asset_id, limit=limit)
+def ensure_owner_schema() -> None:
+    import psycopg
+
+    query = """
+    ALTER TABLE audio_assets
+        ADD COLUMN IF NOT EXISTS owner_user_id BIGINT NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_audio_assets_owner_user_id
+        ON audio_assets(owner_user_id);
+    """
+    with psycopg.connect(build_conninfo()) as conn:
+        with conn.cursor() as cur:
+            cur.execute(query)
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    ensure_owner_schema()
+
+
+def parse_user_id(x_user_id: Optional[str]) -> Optional[int]:
+    if not x_user_id:
+        return None
+    try:
+        return int(x_user_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid X-User-Id")
+
+
+def is_admin(x_user_roles: Optional[str]) -> bool:
+    return "admin" in {item.strip() for item in (x_user_roles or "").split(",") if item.strip()}
+
+
+def require_user(x_user_id: Optional[str]) -> int:
+    user_id = parse_user_id(x_user_id)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Missing authenticated user")
+    return user_id
+
+
+def assert_asset_access(asset: dict, user_id: int, admin: bool) -> None:
+    owner_user_id = asset.get("owner_user_id")
+    if owner_user_id is not None and owner_user_id != user_id and not admin:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+
+def validate_accessible_preprocessed_asset(
+    asset_id: str,
+    x_user_id: Optional[str],
+    x_user_roles: Optional[str],
+) -> dict:
+    asset = validate_preprocessed_asset(asset_id)
+    assert_asset_access(asset, require_user(x_user_id), is_admin(x_user_roles))
+    return asset
+
+
+def rerank_similar_embeddings_with_chroma(
+    asset_id: str,
+    limit: int = 5,
+    visible_owner_user_id: int | None = None,
+    include_all_private: bool = False,
+) -> dict:
+    similar_result = get_similar_embeddings_result(
+        asset_id,
+        limit=limit,
+        visible_owner_user_id=visible_owner_user_id,
+        include_all_private=include_all_private,
+    )
     candidates = similar_result["items"]
 
     reranked_items = []
@@ -80,7 +148,11 @@ def health() -> dict:
 
 
 @app.get("/api/v1/embeddings/source-assets/{asset_id}")
-def read_source_asset(asset_id: str) -> dict:
+def read_source_asset(
+    asset_id: str,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
     try:
         item = get_audio_asset(asset_id)
     except ValueError:
@@ -88,13 +160,18 @@ def read_source_asset(asset_id: str) -> dict:
 
     if item is None:
         raise HTTPException(status_code=404, detail=f"asset_id not found: {asset_id}")
+    assert_asset_access(item, require_user(x_user_id), is_admin(x_user_roles))
 
     return item
 
 
 @app.post("/api/v1/embeddings/build/{asset_id}")
-def build_embedding(asset_id: str) -> dict:
-    asset = validate_preprocessed_asset(asset_id)
+def build_embedding(
+    asset_id: str,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
+    asset = validate_accessible_preprocessed_asset(asset_id, x_user_id, x_user_roles)
     job = create_embedding_job(asset_id)
 
     try:
@@ -122,64 +199,134 @@ def build_embedding(asset_id: str) -> dict:
 
 
 @app.get("/api/v1/embeddings/inspect/{asset_id}")
-def inspect_asset_for_embedding(asset_id: str) -> dict:
-    asset = validate_preprocessed_asset(asset_id)
+def inspect_asset_for_embedding(
+    asset_id: str,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
+    asset = validate_accessible_preprocessed_asset(asset_id, x_user_id, x_user_roles)
     return inspect_normalized_audio(asset)
 
 
 @app.get("/api/v1/embeddings/preview-vector/{asset_id}")
-def preview_embedding_vector(asset_id: str) -> dict:
-    asset = validate_preprocessed_asset(asset_id)
+def preview_embedding_vector(
+    asset_id: str,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
+    asset = validate_accessible_preprocessed_asset(asset_id, x_user_id, x_user_roles)
     return preview_baseline_embedding(asset)
 
 
 @app.post("/api/v1/embeddings/store-vector/{asset_id}")
-def store_embedding_vector(asset_id: str) -> dict:
-    asset = validate_preprocessed_asset(asset_id)
+def store_embedding_vector(
+    asset_id: str,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
+    asset = validate_accessible_preprocessed_asset(asset_id, x_user_id, x_user_roles)
     return save_baseline_embedding(asset)
 
 
 @app.get("/api/v1/embeddings/similar/{asset_id}")
-def get_similar_embeddings_endpoint(asset_id: str, limit: int = 5) -> dict:
+def get_similar_embeddings_endpoint(
+    asset_id: str,
+    limit: int = 5,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
     try:
         uuid.UUID(asset_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="invalid asset_id")
 
-    return get_similar_embeddings_result(asset_id, limit=limit)
+    user_id = require_user(x_user_id)
+    admin = is_admin(x_user_roles)
+    asset = get_audio_asset(asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail=f"asset_id not found: {asset_id}")
+    assert_asset_access(asset, user_id, admin)
+    return get_similar_embeddings_result(
+        asset_id,
+        limit=limit,
+        visible_owner_user_id=user_id,
+        include_all_private=admin,
+    )
 
 
 @app.post("/api/v1/features/store-chroma/{asset_id}")
-def store_chroma_snapshot_endpoint(asset_id: str) -> dict:
-    asset = validate_preprocessed_asset(asset_id)
+def store_chroma_snapshot_endpoint(
+    asset_id: str,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
+    asset = validate_accessible_preprocessed_asset(asset_id, x_user_id, x_user_roles)
     return save_chroma_snapshot(asset)
 
 
 @app.get("/api/v1/features/compare-chroma")
-def compare_chroma_endpoint(left_asset_id: str, right_asset_id: str) -> dict:
+def compare_chroma_endpoint(
+    left_asset_id: str,
+    right_asset_id: str,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
     try:
         uuid.UUID(left_asset_id)
         uuid.UUID(right_asset_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="invalid asset_id")
-
+    left_asset = get_audio_asset(left_asset_id)
+    if left_asset is None:
+        raise HTTPException(status_code=404, detail=f"asset_id not found: {left_asset_id}")
+    assert_asset_access(left_asset, require_user(x_user_id), is_admin(x_user_roles))
     return compare_chroma_snapshots(left_asset_id, right_asset_id)
 
 
 @app.get("/api/v1/embeddings/rerank/{asset_id}")
-def rerank_similar_embeddings_endpoint(asset_id: str, limit: int = 5) -> dict:
+def rerank_similar_embeddings_endpoint(
+    asset_id: str,
+    limit: int = 5,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
     try:
         uuid.UUID(asset_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="invalid asset_id")
-
-    return rerank_similar_embeddings_with_chroma(asset_id, limit=limit)
+    user_id = require_user(x_user_id)
+    admin = is_admin(x_user_roles)
+    asset = get_audio_asset(asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail=f"asset_id not found: {asset_id}")
+    assert_asset_access(asset, user_id, admin)
+    return rerank_similar_embeddings_with_chroma(
+        asset_id,
+        limit=limit,
+        visible_owner_user_id=user_id,
+        include_all_private=admin,
+    )
 
 @app.get("/api/v1/matches/{asset_id}")
-def get_matches_endpoint(asset_id: str, limit: int = 5) -> dict:
+def get_matches_endpoint(
+    asset_id: str,
+    limit: int = 5,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> dict:
     try:
         uuid.UUID(asset_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="invalid asset_id")
-
-    return get_matches_for_asset(asset_id, limit=limit)
+    user_id = require_user(x_user_id)
+    admin = is_admin(x_user_roles)
+    asset = get_audio_asset(asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail=f"asset_id not found: {asset_id}")
+    assert_asset_access(asset, user_id, admin)
+    return get_matches_for_asset(
+        asset_id,
+        limit=limit,
+        visible_owner_user_id=user_id,
+        include_all_private=admin,
+    )

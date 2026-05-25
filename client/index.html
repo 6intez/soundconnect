@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SoundConnect Client</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">SC</span>
+          <div>
+            <strong>SoundConnect</strong>
+            <span>audio matching</span>
+          </div>
+        </div>
+
+        <nav class="nav">
+          <button class="nav-link active" data-route="home">Главная</button>
+          <button class="nav-link guest-only" data-route="auth">Войти</button>
+          <button class="nav-link protected" data-route="upload">Загрузка</button>
+          <button class="nav-link protected" data-route="results">Результаты</button>
+          <button class="nav-link protected admin-only" data-route="admin">Админка</button>
+        </nav>
+
+        <div class="session-box">
+          <span id="sessionEmail">Гость</span>
+          <small id="sessionRoles">Войдите, чтобы открыть модули</small>
+          <button id="logoutBtn" class="secondary hidden">Выйти</button>
+        </div>
+      </aside>
+
+      <main class="content">
+        <header class="topbar">
+          <div>
+            <h1 id="pageTitle">SoundConnect</h1>
+            <p id="pageSubtitle">Сервис по поиску плагита ваших Плейсментов</p>
+          </div>
+        </header>
+
+        <section id="toast" class="toast hidden"></section>
+
+        <section id="homeView" class="view active">
+          <div class="home-hero">
+            <div class="home-copy">
+              <h2>Загрузите материал для поиска</h2>
+              <p>Мы составим лист совпадений вашего материала среди выложенных на площадки</p>
+              <div class="home-actions">
+                <button data-auth-mode="login">Авторизоваться</button>
+                <button class="secondary" data-auth-mode="signup">Регистрация</button>
+              </div>
+            </div>
+            <div class="feature-list">
+              <div><strong>1</strong><span>Загрузка и подготовка аудио</span></div>
+             <!--   <div><strong>2</strong><span>в</span></div>-->
+              <div><strong>2</strong><span>Поиск совпадений и просмотр резульатов</span></div>
+              <div><strong>3</strong><span>Запросы на удаление с площадок использованных нелегально вашего материала</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="authView" class="view">
+          <div class="auth-card panel">
+            <div class="segmented">
+              <button type="button" class="active" data-auth-tab="login">Вход</button>
+              <button type="button" class="secondary" data-auth-tab="signup">Регистрация</button>
+            </div>
+
+            <form id="loginForm" class="auth-form active" method="get" action="#">
+              <h2>Вход</h2>
+              <label>Email<input name="email" type="email" autocomplete="email" required></label>
+              <label>Пароль<input name="password" type="password" autocomplete="current-password" required></label>
+              <button type="submit">Войти</button>
+            </form>
+
+            <form id="signupForm" class="auth-form" method="get" action="#">
+              <h2>Регистрация</h2>
+              <label>Email<input name="email" type="email" autocomplete="email" required></label>
+              <label>Пароль<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+              <button type="submit">Создать аккаунт и войти</button>
+            </form>
+          </div>
+        </section>
+
+        <section id="uploadView" class="view">
+          <div class="grid two">
+            <form id="uploadForm" class="panel">
+              <h2>Новая аудиозапись</h2>
+              <label>Файл<input id="audioFile" name="audio" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a" required></label>
+               <label>Источник<input id="uploadSource" name="source" value="client-upload"></label>
+             <label class="check-row"><input id="autoBuild" type="checkbox" checked> Сразу построить embedding</label>
+              <label class="check-row"><input id="autoReport" type="checkbox" checked> Сразу создать отчёт совпадений</label>
+              <button type="submit">Загрузить и обработать</button>
+            </form>
+
+            <div class="panel">
+              <h2>Статус обработки</h2>
+              <div id="uploadStatus" class="status-log">Выберите аудиофайл и отправьте его на обработку.</div>
+            </div>
+          </div>
+        </section>
+
+        <section id="resultsView" class="view">
+          <div class="grid two wide-left">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Мои проверки</h2>
+                <button id="refreshAssetsBtn" class="secondary">Обновить</button>
+              </div>
+              <div id="assetsList" class="request-list"></div>
+            </div>
+            <div class="panel">
+              <h2>Похожие записи</h2>
+              <div id="reportDetails" class="empty">Выберите свою загруженную песню слева, чтобы посмотреть найденные совпадения.</div>
+            </div>
+          </div>
+        </section>
+
+        <section id="adminView" class="view">
+          <div class="toolbar">
+            <button id="refreshUsersBtn" class="secondary">Обновить пользователей</button>
+            <select id="deletionStatus">
+              <option value="">Все заявки</option>
+              <option value="pending_review">На рассмотрении</option>
+              <option value="approved">Одобрены</option>
+              <option value="rejected">Отклонены</option>
+            </select>
+            <button id="refreshDeletionBtn" class="secondary">Обновить заявки</button>
+          </div>
+
+          <div class="grid two">
+            <div class="panel">
+              <h2>Пользователи</h2>
+              <div id="usersList" class="table-wrap"></div>
+            </div>
+            <div class="panel">
+              <h2>Заявки на удаление</h2>
+              <div id="deletionRequestsList" class="table-wrap"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

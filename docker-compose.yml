@@ -1,4 +1,27 @@
-version: "3.9"
+x-backend-common: &backend-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+  restart: unless-stopped
+  env_file:
+    - .env
+  environment:
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: 5432
+    POSTGRES_DB: ${POSTGRES_DB}
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+    JWT_ALG: ${JWT_ALG:-HS256}
+    ACCESS_TTL_MIN: ${ACCESS_TTL_MIN:-15}
+    REFRESH_TTL_DAYS: ${REFRESH_TTL_DAYS:-30}
+  volumes:
+    - ./storage:/app/storage
+    - ./catalog_tracks:/app/catalog_tracks
+    - ./scripts:/app/scripts
+  depends_on:
+    postgres:
+      condition: service_healthy
 
 services:
   postgres:
@@ -14,6 +37,119 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  auth_service:
+    <<: *backend-common
+    container_name: soundconnect_auth_service
+    working_dir: /app/services/auth_service
+    command: python -m uvicorn app.main:app --host 0.0.0.0 --port 8001
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      JWT_ALG: ${JWT_ALG:-HS256}
+      ACCESS_TTL_MIN: ${ACCESS_TTL_MIN:-15}
+      REFRESH_TTL_DAYS: ${REFRESH_TTL_DAYS:-30}
+      PYTHONPATH: /app/services/auth_service:/app
+    ports:
+      - "${AUTH_SERVICE_PORT:-8001}:8001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ingestion_service:
+    <<: *backend-common
+    container_name: soundconnect_ingestion_service
+    command: python -m uvicorn services.ingestion_service.app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "${INGESTION_SERVICE_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  embedding_service:
+    <<: *backend-common
+    container_name: soundconnect_embedding_service
+    command: python -m uvicorn services.embedding_service.app.main:app --host 0.0.0.0 --port 8002
+    ports:
+      - "${EMBEDDING_SERVICE_PORT:-8002}:8002"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  report_service:
+    <<: *backend-common
+    container_name: soundconnect_report_service
+    command: python -m uvicorn services.report_service.app.main:app --host 0.0.0.0 --port 8003
+    ports:
+      - "${REPORT_SERVICE_PORT:-8003}:8003"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8003/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api_gateway:
+    <<: *backend-common
+    container_name: soundconnect_api_gateway
+    command: python -m uvicorn services.api_gateway.app.main:app --host 0.0.0.0 --port 8080
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      AUTH_SERVICE_URL: http://auth_service:8001
+      INGESTION_SERVICE_URL: http://ingestion_service:8000
+      EMBEDDING_SERVICE_URL: http://embedding_service:8002
+      REPORT_SERVICE_URL: http://report_service:8003
+      GATEWAY_REQUEST_TIMEOUT_SECONDS: ${GATEWAY_REQUEST_TIMEOUT_SECONDS:-60}
+      GATEWAY_CORS_ALLOW_ORIGINS: ${GATEWAY_CORS_ALLOW_ORIGINS:-*}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      JWT_ALG: ${JWT_ALG:-HS256}
+    ports:
+      - "${API_GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      auth_service:
+        condition: service_healthy
+      ingestion_service:
+        condition: service_healthy
+      embedding_service:
+        condition: service_healthy
+      report_service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  client:
+    <<: *backend-common
+    container_name: soundconnect_client
+    command: python client/server.py
+    environment:
+      CLIENT_HOST: 0.0.0.0
+      CLIENT_PORT: 8090
+    ports:
+      - "${CLIENT_PORT:-8090}:8090"
+    depends_on:
+      api_gateway:
+        condition: service_healthy
 
 volumes:
   postgres_data:

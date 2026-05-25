@@ -23,6 +23,7 @@ def get_audio_asset(asset_id: str) -> Optional[dict]:
         sample_rate,
         channels,
         status,
+        owner_user_id,
         created_at,
         updated_at
     FROM audio_assets

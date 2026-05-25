@@ -34,10 +34,11 @@ class PostgresAudioAssetRepository:
             duration_seconds,
             sample_rate,
             channels,
-            status
+            status,
+            owner_user_id
         )
         VALUES (
-            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
         )
         ON CONFLICT (asset_id) DO UPDATE SET
             original_filename = EXCLUDED.original_filename,
@@ -52,6 +53,7 @@ class PostgresAudioAssetRepository:
             sample_rate = EXCLUDED.sample_rate,
             channels = EXCLUDED.channels,
             status = EXCLUDED.status,
+            owner_user_id = COALESCE(audio_assets.owner_user_id, EXCLUDED.owner_user_id),
             updated_at = NOW()
         RETURNING asset_id;
         """
@@ -74,6 +76,7 @@ class PostgresAudioAssetRepository:
                         asset.sample_rate,
                         asset.channels,
                         asset.status,
+                        asset.owner_user_id,
                     ),
                 )
                 row = cur.fetchone()
@@ -95,6 +98,7 @@ class PostgresAudioAssetRepository:
             sample_rate,
             channels,
             status,
+            owner_user_id,
             created_at,
             updated_at
         FROM audio_assets
@@ -113,7 +117,7 @@ class PostgresAudioAssetRepository:
                 row["updated_at"] = row["updated_at"].isoformat() if row["updated_at"] else None
                 return dict(row)
 
-    def list_all(self) -> list[dict]:
+    def list_all(self, owner_user_id: Optional[int] = None, is_admin: bool = False) -> list[dict]:
         query = """
         SELECT
             asset_id,
@@ -129,15 +133,23 @@ class PostgresAudioAssetRepository:
             sample_rate,
             channels,
             status,
+            owner_user_id,
             created_at,
             updated_at
         FROM audio_assets
+        {where_clause}
         ORDER BY created_at DESC;
         """
+        params = ()
+        where_clause = ""
+
+        if owner_user_id is not None and not is_admin:
+            where_clause = "WHERE owner_user_id = %s"
+            params = (owner_user_id,)
 
         with psycopg.connect(self.conninfo, row_factory=dict_row) as conn:
             with conn.cursor() as cur:
-                cur.execute(query)
+                cur.execute(query.format(where_clause=where_clause), params)
                 rows = cur.fetchall()
 
         items = []

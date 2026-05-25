@@ -20,9 +20,15 @@ class AudioAsset:
     sample_rate: Optional[int] = None
     channels: Optional[int] = None
     status: str = "uploaded"
+    owner_user_id: Optional[int] = None
 
     @classmethod
-    def from_stored_file(cls, stored_file: StoredAudioFile, source: str = "upload") -> "AudioAsset":
+    def from_stored_file(
+        cls,
+        stored_file: StoredAudioFile,
+        source: str = "upload",
+        owner_user_id: Optional[int] = None,
+    ) -> "AudioAsset":
         return cls(
             asset_id=stored_file.asset_id,
             original_filename=stored_file.original_filename,
@@ -37,6 +43,7 @@ class AudioAsset:
             sample_rate=None,
             channels=None,
             status="uploaded",
+            owner_user_id=owner_user_id,
         )
 
     def apply_preprocessing_result(

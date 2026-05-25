@@ -1,0 +1,68 @@
+@startuml
+title Клиентская часть SoundConnect
+
+skinparam componentStyle uml2
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype ortho
+left to right direction
+
+component "client/server.py" as Server
+component "client/index.html" as Index
+component "client/styles.css" as Styles
+component "client/app.js" as App
+component "client/js/state.js" as State
+component "client/js/api.js" as Api
+component "client/js/ui.js" as Ui
+component "client/js/history.js" as History
+component "client/js/modules/auth.js" as Auth
+component "client/js/modules/upload.js" as Upload
+component "client/js/modules/results.js" as Results
+component "client/js/modules/admin.js" as Admin
+
+() "API Gateway" as Gateway
+
+Server -[hidden]right-> Index
+Index -[hidden]right-> App
+App -[hidden]right-> Auth
+Auth -[hidden]down-> Upload
+Upload -[hidden]down-> Results
+Results -[hidden]down-> Admin
+Auth -[hidden]right-> Api
+Api -[hidden]right-> Gateway
+
+Server --> Index
+Server --> Styles
+Server --> App
+
+Index ..> Styles
+Index ..> App
+
+App -right..> State
+App -right..> Ui
+App -right..> Auth
+App -right..> Upload
+App -right..> Results
+App -right..> Admin
+
+Auth -right..> Api
+Auth -right..> State
+Auth -right..> Ui
+
+Upload -right..> Api
+Upload -right..> State
+Upload -right..> Ui
+
+Results -right..> Api
+Results -right..> State
+Results -right..> Ui
+Results -right..> History
+
+Admin -right..> Api
+Admin -right..> State
+Admin -right..> Ui
+
+Api -right..> State
+Api -right-> Gateway
+
+@enduml

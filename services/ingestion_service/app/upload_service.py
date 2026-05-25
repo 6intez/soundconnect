@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 from services.ingestion_service.app.audio_asset import AudioAsset
 from services.ingestion_service.app.audio_preprocessing_service import AudioPreprocessingService
@@ -29,6 +30,7 @@ class UploadAudioService:
         source_path: Path,
         original_filename: str,
         source: str = "upload",
+        owner_user_id: Optional[int] = None,
     ) -> UploadAudioResult:
         stored_file = self.audio_storage.save_raw_file(
             source_path=source_path,
@@ -38,6 +40,7 @@ class UploadAudioService:
         asset = AudioAsset.from_stored_file(
             stored_file=stored_file,
             source=source,
+            owner_user_id=owner_user_id,
         )
 
         normalized_path = self.preprocessing_service.convert_to_normalized_wav(
