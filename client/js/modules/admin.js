@@ -6,6 +6,47 @@ let adminCallbacks = {
   isAdmin: () => false,
 };
 
+const deletionRequestsById = new Map();
+let pendingReviewRequest = null;
+let sourceAudioUrl = null;
+
+function authHeaders() {
+  return state.tokens?.access_token ? { Authorization: `Bearer ${state.tokens.access_token}` } : {};
+}
+
+function clearSourceAudio() {
+  const audio = qs("#adminSourceAudio");
+  audio.removeAttribute("src");
+  audio.load();
+
+  if (sourceAudioUrl) {
+    URL.revokeObjectURL(sourceAudioUrl);
+    sourceAudioUrl = null;
+  }
+}
+
+async function loadSourceAudio(assetId) {
+  clearSourceAudio();
+  qs("#adminSourceAudioStatus").textContent = "Загружаю пользовательский файл...";
+
+  try {
+    const response = await fetch(`${state.gateway}/api/v1/assets/${encodeURIComponent(assetId)}/audio`, {
+      headers: authHeaders(),
+    });
+
+    if (!response.ok) {
+      const message = await response.text();
+      throw new Error(message || `HTTP ${response.status}`);
+    }
+
+    sourceAudioUrl = URL.createObjectURL(await response.blob());
+    qs("#adminSourceAudio").src = sourceAudioUrl;
+    qs("#adminSourceAudioStatus").textContent = "Можно прослушать загруженную пользователем запись.";
+  } catch (error) {
+    qs("#adminSourceAudioStatus").textContent = `Не удалось загрузить аудио: ${error.message}`;
+  }
+}
+
 export async function refreshUsers() {
   if (!adminCallbacks.isAdmin()) return;
   const target = qs("#usersList");
@@ -67,6 +108,9 @@ export async function refreshDeletionRequests() {
     const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
     const data = await api(`/api/v1/deletion-requests${suffix}`);
     const items = data.items || [];
+    deletionRequestsById.clear();
+    items.forEach((item) => deletionRequestsById.set(String(item.deletion_request_id), item));
+
     if (!items.length) {
       target.innerHTML = '<div class="empty">Заявок нет.</div>';
       return;
@@ -74,7 +118,7 @@ export async function refreshDeletionRequests() {
 
     target.innerHTML = `
       <table>
-        <thead><tr><th>Заявка</th><th>Матч</th><th>Статус</th><th>Review</th></tr></thead>
+        <thead><tr><th>Заявка</th><th>Матч</th><th>Статус</th><th>Рассмотрение</th></tr></thead>
         <tbody>
           ${items.map((item) => `
             <tr>
@@ -89,11 +133,7 @@ export async function refreshDeletionRequests() {
               </td>
               <td><span class="badge ${item.status === "pending_review" ? "warn" : "ok"}">${escapeHtml(item.status)}</span></td>
               <td>
-                <div class="actions-row">
-                  <input data-comment="${item.deletion_request_id}" placeholder="Комментарий">
-                  <button class="secondary" data-review-id="${item.deletion_request_id}" data-status="approved">OK</button>
-                  <button class="danger" data-review-id="${item.deletion_request_id}" data-status="rejected">Нет</button>
-                </div>
+                <button class="secondary" data-review-id="${escapeHtml(item.deletion_request_id)}">Рассмотреть</button>
               </td>
             </tr>
           `).join("")}
@@ -105,19 +145,68 @@ export async function refreshDeletionRequests() {
   }
 }
 
-async function reviewDeletionRequest(event) {
+function closeReviewForm() {
+  pendingReviewRequest = null;
+  clearSourceAudio();
+  qs("#adminReviewComment").value = "";
+  qs("#adminReviewModal").classList.add("hidden");
+  qs("#adminReviewModal").setAttribute("aria-hidden", "true");
+}
+
+function openReviewForm(event) {
   const button = event.target.closest("button[data-review-id]");
   if (!button) return;
 
   const id = button.dataset.reviewId;
-  const comment = qs(`input[data-comment="${id}"]`)?.value || "";
+  const item = deletionRequestsById.get(String(id));
+  if (!item) return;
+
+  pendingReviewRequest = item;
+  qs("#adminReviewTarget").textContent = item.requester_subject || "без автора";
+  qs("#adminReviewDetails").innerHTML = `
+    <div>
+      <span class="muted">Причина</span>
+      <strong>${escapeHtml(item.request_reason || "причина не указана")}</strong>
+    </div>
+    <div>
+      <span class="muted">Исходная запись</span>
+      <strong>${escapeHtml(item.source_original_filename || item.source_asset_id)}</strong>
+    </div>
+    <div>
+      <span class="muted">Найденное совпадение</span>
+      <strong>${escapeHtml(item.matched_original_filename || item.matched_asset_id)}</strong>
+    </div>
+    <div>
+      <span class="muted">Текущий статус</span>
+      <strong>${escapeHtml(item.status)}</strong>
+    </div>
+  `;
+  qs("#adminSourceAudioTitle").textContent = item.source_original_filename || "Пользовательская запись";
+  qs("#adminMatchedAudioTitle").textContent = item.matched_original_filename || "Эталонный трек";
+  qs("#adminReviewStatus").value = item.status === "rejected" ? "rejected" : "approved";
+  qs("#adminReviewComment").value = "";
+  qs("#adminReviewModal").classList.remove("hidden");
+  qs("#adminReviewModal").setAttribute("aria-hidden", "false");
+  qs("#adminReviewComment").focus();
+  loadSourceAudio(item.source_asset_id);
+}
+
+async function submitReviewForm(event) {
+  event.preventDefault();
+  if (!pendingReviewRequest) return;
+
+  const id = pendingReviewRequest.deletion_request_id;
+  const comment = qs("#adminReviewComment").value.trim();
+  const newStatus = qs("#adminReviewStatus").value;
   const reviewer = state.user?.email || "admin";
+  const button = event.currentTarget.querySelector("button[type='submit']");
   button.disabled = true;
 
   try {
-    await api(`/api/v1/admin/deletion-requests/review?deletion_request_id=${encodeURIComponent(id)}&new_status=${button.dataset.status}&admin_comment=${encodeURIComponent(comment)}&reviewer_subject=${encodeURIComponent(reviewer)}`, {
+    await api(`/api/v1/admin/deletion-requests/review?deletion_request_id=${encodeURIComponent(id)}&new_status=${encodeURIComponent(newStatus)}&admin_comment=${encodeURIComponent(comment)}&reviewer_subject=${encodeURIComponent(reviewer)}`, {
       method: "POST",
     });
+    closeReviewForm();
     await refreshDeletionRequests();
     showToast("Заявка обновлена");
   } catch (error) {
@@ -133,5 +222,9 @@ export function bindAdminModule(callbacks) {
   qs("#usersList").addEventListener("click", toggleUser);
   qs("#refreshDeletionBtn").addEventListener("click", refreshDeletionRequests);
   qs("#deletionStatus").addEventListener("change", refreshDeletionRequests);
-  qs("#deletionRequestsList").addEventListener("click", reviewDeletionRequest);
+  qs("#deletionRequestsList").addEventListener("click", openReviewForm);
+  qs("#adminReviewForm").addEventListener("submit", submitReviewForm);
+  qs("#adminReviewModal").addEventListener("click", (event) => {
+    if (event.target.closest("[data-close-admin-review-modal]")) closeReviewForm();
+  });
 }

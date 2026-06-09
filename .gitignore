@@ -1,0 +1,58 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+
+# virtual envs
+.venv/
+.venv39/
+venv/
+env/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# generated storage / user data
+storage/
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+
+# docs/drafts
+*.docx
+test2result.md
+tests_results.md
+vari.md
+vari.txt
+perehodi.txt
+переходы.md
+*.txt
+
+# images/schemes you do not want on GitHub
+schems/*.png
+schems/*.jpg
+schems/*.jpeg
+
+# keep folder placeholders
+!catalog_tracks/.gitkeep
+
+# markdown/text drafts
+*.md
+*.txt
+
+# keep important project files
+!README.md
+!**/README.md
+!requirements.txt

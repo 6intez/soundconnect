@@ -8,6 +8,8 @@ import {
 } from "../history.js";
 import { escapeHtml, fmtNumber, qs, showToast } from "../ui.js";
 
+let pendingDeletionRequest = null;
+
 function matchPercent(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return "0%";
@@ -150,8 +152,12 @@ export function renderReport(report) {
             </div>
             <div class="match-actions">
               <button class="secondary" disabled>Послушать позже</button>
-              <input data-reason="${escapeHtml(item.item_id)}" placeholder="Причина удаления" ${alreadySent ? "disabled" : ""}>
-              <button class="${alreadySent ? "secondary" : "danger"}" data-delete-item="${escapeHtml(item.item_id)}" ${alreadySent ? "disabled" : ""}>
+              <button
+                class="${alreadySent ? "secondary" : "danger"}"
+                data-delete-item="${escapeHtml(item.item_id)}"
+                data-delete-title="${escapeHtml(item.matched_asset?.original_filename || "Похожая запись")}"
+                ${alreadySent ? "disabled" : ""}
+              >
                 ${alreadySent ? "Заявка отправлена" : "Запросить удаление"}
               </button>
             </div>
@@ -162,7 +168,14 @@ export function renderReport(report) {
   `;
 }
 
-async function createDeletionRequest(event) {
+function closeDeletionRequestForm() {
+  pendingDeletionRequest = null;
+  qs("#deletionReason").value = "";
+  qs("#deletionRequestModal").classList.add("hidden");
+  qs("#deletionRequestModal").setAttribute("aria-hidden", "true");
+}
+
+function openDeletionRequestForm(event) {
   const button = event.target.closest("button[data-delete-item]");
   if (!button || !state.lastReport) return;
 
@@ -174,8 +187,27 @@ async function createDeletionRequest(event) {
     return;
   }
 
-  const reason = qs(`input[data-reason="${itemId}"]`)?.value || "";
+  pendingDeletionRequest = {
+    reportId,
+    itemId,
+    title: button.dataset.deleteTitle || "Похожая запись",
+  };
+
+  qs("#deletionRequestTarget").textContent = pendingDeletionRequest.title;
+  qs("#deletionReason").value = "";
+  qs("#deletionRequestModal").classList.remove("hidden");
+  qs("#deletionRequestModal").setAttribute("aria-hidden", "false");
+  qs("#deletionReason").focus();
+}
+
+async function submitDeletionRequest(event) {
+  event.preventDefault();
+  if (!pendingDeletionRequest) return;
+
+  const { reportId, itemId } = pendingDeletionRequest;
+  const reason = qs("#deletionReason").value.trim();
   const requester = state.user?.email || "";
+  const button = event.currentTarget.querySelector("button[type='submit']");
   button.disabled = true;
 
   try {
@@ -183,11 +215,13 @@ async function createDeletionRequest(event) {
       method: "POST",
     });
     markDeletionRequest(reportId, itemId);
+    closeDeletionRequestForm();
     renderReport(state.lastReport);
     showToast("Заявка на удаление создана");
   } catch (error) {
     if (String(error.message).includes("duplicate") || String(error.message).includes("Unique")) {
       markDeletionRequest(reportId, itemId);
+      closeDeletionRequestForm();
       renderReport(state.lastReport);
       showToast("Заявка по этой записи уже была создана");
       return;
@@ -201,5 +235,9 @@ async function createDeletionRequest(event) {
 export function bindResultsModule() {
   qs("#refreshAssetsBtn").addEventListener("click", refreshAssets);
   qs("#assetsList").addEventListener("click", openRequest);
-  qs("#reportDetails").addEventListener("click", createDeletionRequest);
+  qs("#reportDetails").addEventListener("click", openDeletionRequestForm);
+  qs("#deletionRequestForm").addEventListener("submit", submitDeletionRequest);
+  qs("#deletionRequestModal").addEventListener("click", (event) => {
+    if (event.target.closest("[data-close-deletion-modal]")) closeDeletionRequestForm();
+  });
 }

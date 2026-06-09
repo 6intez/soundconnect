@@ -30,6 +30,10 @@ export function renderSession() {
 }
 
 export function routeTo(nextRoute) {
+  if (nextRoute === "auth" && state.tokens) {
+    showToast("Вы уже вошли в систему");
+    nextRoute = "upload";
+  }
   if (!["home", "auth"].includes(nextRoute) && !state.tokens) {
     showToast("Сначала войдите в систему", true);
     nextRoute = "auth";

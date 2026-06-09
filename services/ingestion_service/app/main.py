@@ -4,7 +4,7 @@ from uuid import uuid4
 from typing import Optional
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 import psycopg
 
 from services.ingestion_service.app.config import Settings
@@ -126,6 +126,33 @@ def get_asset_metadata(
         raise HTTPException(status_code=403, detail="Forbidden")
 
     return item
+
+
+@app.get("/api/v1/assets/{asset_id}/audio")
+def get_asset_audio(
+    asset_id: str,
+    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
+    x_user_roles: Optional[str] = Header(default=None, alias="X-User-Roles"),
+) -> FileResponse:
+    Settings.ensure_directories()
+
+    item = build_repository().get(asset_id)
+
+    if item is None:
+        raise HTTPException(status_code=404, detail=f"asset_id not found: {asset_id}")
+    user_id = require_user(x_user_id)
+    if item.get("owner_user_id") != user_id and not is_admin(x_user_roles):
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    audio_path = Path(item.get("normalized_path") or item.get("storage_path") or "")
+    if not audio_path.exists() or not audio_path.is_file():
+        raise HTTPException(status_code=404, detail="audio file not found")
+
+    return FileResponse(
+        path=audio_path,
+        media_type="audio/wav" if audio_path.suffix.lower() == ".wav" else "application/octet-stream",
+        filename=item.get("original_filename") or audio_path.name,
+    )
 
 
 @app.post("/api/v1/assets/upload/raw")

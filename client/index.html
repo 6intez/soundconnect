@@ -42,12 +42,63 @@
 
         <section id="toast" class="toast hidden"></section>
 
+        <section id="deletionRequestModal" class="modal hidden" aria-hidden="true">
+          <div class="modal-backdrop" data-close-deletion-modal></div>
+          <form id="deletionRequestForm" class="modal-card">
+            <div class="panel-head">
+              <div>
+                <h2>Запрос на удаление</h2>
+                <p id="deletionRequestTarget" class="muted"></p>
+              </div>
+              <button type="button" class="secondary" data-close-deletion-modal>Закрыть</button>
+            </div>
+            <label>Причина удаления<textarea id="deletionReason" required placeholder="Опишите, почему запись нужно удалить"></textarea></label>
+            <button type="submit" class="danger">Отправить заявку</button>
+          </form>
+        </section>
+
+        <section id="adminReviewModal" class="modal hidden" aria-hidden="true">
+          <div class="modal-backdrop" data-close-admin-review-modal></div>
+          <form id="adminReviewForm" class="modal-card admin-review-card">
+            <div class="panel-head">
+              <div>
+                <h2>Рассмотрение заявки</h2>
+                <p id="adminReviewTarget" class="muted"></p>
+              </div>
+              <button type="button" class="secondary" data-close-admin-review-modal>Закрыть</button>
+            </div>
+            <div id="adminReviewDetails" class="review-details"></div>
+            <div class="review-audio-grid">
+              <div class="audio-review-box">
+                <span class="muted">Пользовательская запись</span>
+                <strong id="adminSourceAudioTitle">Аудиофайл</strong>
+                <audio id="adminSourceAudio" controls preload="none"></audio>
+                <div id="adminSourceAudioStatus" class="muted">Аудио будет загружено при открытии заявки.</div>
+              </div>
+              <div class="audio-review-box placeholder">
+                <span class="muted">Эталонный трек</span>
+                <strong id="adminMatchedAudioTitle">Запись на площадке</strong>
+                <button type="button" class="secondary" disabled>Открыть площадку</button>
+                <div class="muted">Прослушивание эталонного трека будет доступно через ссылку на внешнюю площадку.</div>
+              </div>
+            </div>
+            <label>Решение
+              <select id="adminReviewStatus" required>
+                <option value="approved">Одобрить удаление</option>
+                <option value="rejected">Отклонить заявку</option>
+              </select>
+            </label>
+            <label>Комментарий администратора<textarea id="adminReviewComment" placeholder="Комментарий к решению"></textarea></label>
+            <button type="submit">Сохранить решение</button>
+          </form>
+        </section>
+
         <section id="homeView" class="view active">
           <div class="home-hero">
             <div class="home-copy">
               <h2>Загрузите материал для поиска</h2>
               <p>Мы составим лист совпадений вашего материала среди выложенных на площадки</p>
-              <div class="home-actions">
+              <div class="home-actions guest-only">
                 <button data-auth-mode="login">Авторизоваться</button>
                 <button class="secondary" data-auth-mode="signup">Регистрация</button>
               </div>
@@ -89,9 +140,6 @@
             <form id="uploadForm" class="panel">
               <h2>Новая аудиозапись</h2>
               <label>Файл<input id="audioFile" name="audio" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a" required></label>
-               <label>Источник<input id="uploadSource" name="source" value="client-upload"></label>
-             <label class="check-row"><input id="autoBuild" type="checkbox" checked> Сразу построить embedding</label>
-              <label class="check-row"><input id="autoReport" type="checkbox" checked> Сразу создать отчёт совпадений</label>
               <button type="submit">Загрузить и обработать</button>
             </form>
 
@@ -103,7 +151,7 @@
         </section>
 
         <section id="resultsView" class="view">
-          <div class="grid two wide-left">
+          <div class="grid two wide-left results-grid">
             <div class="panel">
               <div class="panel-head">
                 <h2>Мои проверки</h2>

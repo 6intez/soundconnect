@@ -20,7 +20,7 @@ async function uploadAudio(event) {
 
   try {
     appendStatus(`Загрузка файла ${file.name}`);
-    const source = encodeURIComponent(qs("#uploadSource").value || "client-upload");
+    const source = encodeURIComponent("client-upload");
     const filename = encodeURIComponent(file.name);
     const asset = await api(`/api/v1/assets/upload/raw?filename=${filename}&source=${source}`, {
       method: "POST",
@@ -30,18 +30,14 @@ async function uploadAudio(event) {
     appendStatus(`Файл сохранён: ${asset.asset_id}`);
     upsertAssetRequest(asset);
 
-    if (qs("#autoBuild").checked) {
-      appendStatus("Построение embedding и chroma");
-      await api(`/api/v1/embeddings/build/${asset.asset_id}`, { method: "POST" });
-      appendStatus("Embedding построен");
-    }
+    appendStatus("Построение embedding и chroma");
+    await api(`/api/v1/embeddings/build/${asset.asset_id}`, { method: "POST" });
+    appendStatus("Embedding построен");
 
-    if (qs("#autoReport").checked) {
-      appendStatus("Создание отчёта совпадений");
-      state.lastReport = await api(`/api/v1/reports?asset_id=${asset.asset_id}&top_k=5`, { method: "POST" });
-      appendStatus(`Отчёт создан: ${state.lastReport.report.report_id}`);
-      upsertReportRequest(state.lastReport);
-    }
+    appendStatus("Создание отчёта совпадений");
+    state.lastReport = await api(`/api/v1/reports?asset_id=${asset.asset_id}&top_k=5`, { method: "POST" });
+    appendStatus(`Отчёт создан: ${state.lastReport.report.report_id}`);
+    upsertReportRequest(state.lastReport);
 
     showToast("Аудиозапись обработана");
   } catch (error) {

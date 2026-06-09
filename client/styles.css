@@ -222,6 +222,10 @@ label.check-row input {
   grid-template-columns: minmax(430px, 1.1fr) minmax(0, 0.9fr);
 }
 
+.results-grid {
+  align-items: start;
+}
+
 .panel {
   display: grid;
   gap: 14px;
@@ -421,6 +425,10 @@ td.actions {
   width: min(280px, 100%);
 }
 
+.match-actions button {
+  flex-shrink: 0;
+}
+
 .result-summary {
   grid-template-columns: 1fr auto;
   align-items: center;
@@ -451,6 +459,98 @@ pre {
 .toast.error {
   background: #fff1f0;
   color: var(--danger);
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(17, 24, 39, 0.42);
+}
+
+.modal-card {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: min(560px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  gap: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 18px;
+  box-shadow: 0 18px 60px rgba(17, 24, 39, 0.22);
+}
+
+.admin-review-card {
+  width: min(760px, 100%);
+}
+
+.modal-card > button[type="submit"] {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -18px -18px;
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 -8px 18px rgba(255, 255, 255, 0.86);
+}
+
+.modal-card p {
+  margin: 6px 0 0;
+}
+
+.review-details {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 12px;
+}
+
+.review-details span,
+.review-details strong {
+  display: block;
+}
+
+.review-details strong {
+  margin-top: 4px;
+}
+
+.review-audio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.audio-review-box {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  padding: 12px;
+}
+
+.audio-review-box.placeholder {
+  background: #f8fafc;
+}
+
+.audio-review-box audio {
+  width: 100%;
+}
+
+.audio-review-box span,
+.audio-review-box strong {
+  display: block;
 }
 
 .badge {
@@ -508,6 +608,10 @@ pre {
   }
 
   .result-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .review-audio-grid {
     grid-template-columns: 1fr;
   }
 }
